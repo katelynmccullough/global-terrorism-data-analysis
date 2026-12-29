@@ -134,7 +134,11 @@ data_dictionary
 # Exploration
 ## Raw Data
 ```{r}
-RawGlobalTerrorism <- read.csv('/Users/katelynmccullough/Library/CloudStorage/OneDrive-FloridaPolytechnicUniversity/Florida Polytechnic University/Classes/Statistical Learning/GlobalTerrorismProjectData.csv')
+RawGlobalTerrorism <- read.csv(
+  # Not in the repo: request the GTD from https://www.start.umd.edu/gtd, save it as a CSV
+  # at Data/GlobalTerrorismProjectData.csv, or set GTD_PATH to its location.
+  Sys.getenv("GTD_PATH", unset = "../Data/GlobalTerrorismProjectData.csv")
+)
 ```
 
 ```{r}
@@ -329,15 +333,19 @@ The results show that the model achieved an overall accuracy of 88.35%; however,
 Random Forest is an ensemble learning method that builds multiple decision trees using different random subsets of the data and predictor variables. Each tree makes its own prediction, and the final result is determined by majority voting across all trees. This approach helps reduce overfitting and improves overall model accuracy by combining many weaker models into a stronger, more stable one.
 
 ```{r}
-# model_rf <- train(
-#   success ~ .,
-#   data = train_data,
-#   method = "rf",
-#   trControl = trainControl(method = "cv", number = 5),
-#   importance = TRUE
-# )
-
-model_rf <- readRDS("model_rf.rds")
+# Load the saved model if there is one; otherwise train it (slow) and save it.
+if (file.exists("model_rf.rds")) {
+  model_rf <- readRDS("model_rf.rds")
+} else {
+  model_rf <- train(
+    success ~ .,
+    data = train_data,
+    method = "rf",
+    trControl = trainControl(method = "cv", number = 5),
+    importance = TRUE
+  )
+  saveRDS(model_rf, "model_rf.rds")
+}
 model_rf
 ```
 This code loads a previously trained Random Forest model and displays its performance results. The model was trained using 126,191 observations and 6 predictor variables, with performance evaluated using 5-fold cross-validation. Different values of the mtry parameter were tested, which controls the number of variables considered at each split. The optimal model was selected based on the highest accuracy, resulting in a final choice of mtry = 2.
@@ -349,14 +357,9 @@ confusionMatrix(pred_rf, test_data$success)
 ```
 This code uses the Random Forest model to generate predictions on the testing dataset and evaluates performance using a confusion matrix. The model achieved an accuracy of 89.14%, which is slightly higher than the no information rate of 88.35%, indicating some improvement over predicting only the majority class. Unlike the logistic regression model, the Random Forest model was able to predict both classes and correctly identify some instances of the minority class. However, the sensitivity remains low at approximately 10.5%, showing limited ability to detect unsuccessful attacks. The Kappa statistic of 0.159 suggests modest predictive power beyond random chance, and the balanced accuracy of approximately 0.55 indicates some improvement in performance across both classes. Overall, the Random Forest model performs better than the logistic regression model but still struggles with class imbalance.
 
-```{r}
-# Saved so i dont have to rerun
-saveRDS(model_rf, "model_rf.rds")
-```
+## Balanced Random Forest
 
-## Regularized Logistic Regression with LASSO
-
-Regularized logistic regression with LASSO is a variation of logistic regression that includes a penalty term to reduce overfitting and improve model performance. The LASSO penalty shrinks some coefficients toward zero and can completely remove less important variables, effectively performing variable selection. This helps simplify the model and focus on the most relevant predictors while handling multicollinearity and improving generalization.
+This model is a Random Forest trained with up-sampling. Unsuccessful attacks are a small minority of the data, so rows from that class are resampled within cross-validation until both classes are the same size. This gives the trees more reason to learn the minority class, usually at some cost to overall accuracy.
 
 ```{r}
 ctrl_rf_bal <- trainControl(
@@ -371,16 +374,19 @@ ctrl_rf_bal <- trainControl(
 ```{r}
 set.seed(7245)
 
-# model_rf_bal <- train(
-#   success ~ .,
-#   data = train_data,
-#   method = "rf",
-#   trControl = ctrl_rf_bal,
-#   ntree = 200,
-#   tuneLength = 3
-# )
-
-model_rf_bal <- readRDS("model_rf_bal.rds")
+if (file.exists("model_rf_bal.rds")) {
+  model_rf_bal <- readRDS("model_rf_bal.rds")
+} else {
+  model_rf_bal <- train(
+    success ~ .,
+    data = train_data,
+    method = "rf",
+    trControl = ctrl_rf_bal,
+    ntree = 200,
+    tuneLength = 3
+  )
+  saveRDS(model_rf_bal, "model_rf_bal.rds")
+}
 model_rf_bal
 ```
 This code loads a Random Forest model that was trained using cross-validation and up-sampling to address class imbalance. The model was built using 126,191 observations and 6 predictor variables, with performance evaluated using 3-fold cross-validation. Up-sampling was applied during training to improve the model’s ability to learn from the minority class. Different values of the mtry parameter were tested, and the final model selected mtry = 4 based on the highest accuracy.
@@ -390,11 +396,7 @@ pred_rf_bal <- predict(model_rf_bal, newdata = test_data)
 
 confusionMatrix(pred_rf_bal, test_data$success)
 ```
-This code uses the balanced Random Forest model to generate predictions on the testing dataset and evaluates performance using a confusion matrix. The model achieved an accuracy of 82.95%, which is lower than the previous Random Forest model but expected due to the use of up-sampling. This approach improves the model’s ability to detect the minority class, as shown by the increase in sensitivity to approximately 42.1%, meaning a much higher proportion of unsuccessful attacks are correctly identified. The Kappa statistic increases to 0.27, indicating stronger predictive performance beyond random chance, and the balanced accuracy improves to approximately 0.65, reflecting better performance across both classes. Overall, this model provides the best performance so far, as it more effectively addresses the issue of class imbalance.
-
-```{r}
-saveRDS(model_rf_bal, "model_rf_bal.rds")
-```
+This code uses the balanced Random Forest model to generate predictions on the testing dataset and evaluates performance using a confusion matrix. The model achieved an accuracy of 82.95%, which is lower than the previous Random Forest model but expected due to the use of up-sampling. This approach improves the model’s ability to detect the minority class, as shown by the increase in sensitivity to approximately 42.1%, meaning a much higher proportion of unsuccessful attacks are correctly identified. The Kappa statistic increases to 0.27, indicating stronger predictive performance beyond random chance, and the balanced accuracy improves to approximately 0.65, reflecting better performance across both classes. Overall, this model performs better than the first two, as it more effectively addresses the issue of class imbalance.
 
 ## XGBoost
 
@@ -443,14 +445,15 @@ This code defines the parameters for the XGBoost model and trains it using the p
 ```{r}
 prob_xgb <- predict(model_xgb, dtest)
 
-pred_xgb <- ifelse(prob_xgb > 0.5, "0", "1")
+# y_train is 1 for a successful attack, so a probability above 0.5 means "1"
+pred_xgb <- ifelse(prob_xgb > 0.5, "1", "0")
 pred_xgb <- factor(pred_xgb, levels = levels(test_data$success))
 
 confusionMatrix(pred_xgb, test_data$success)
 ```
-This code uses the XGBoost model to generate predicted probabilities on the testing dataset, converts them into class predictions using a 0.5 threshold, and evaluates performance using a confusion matrix. The model achieved an accuracy of 30.18%, which is significantly lower than the no information rate of 88.35%. The negative Kappa value indicates that the model performs worse than random chance.
+This code uses the XGBoost model to generate predicted probabilities on the testing dataset, converts them into class predictions using a 0.5 threshold, and evaluates performance using a confusion matrix. An earlier version of this report assigned the two labels the wrong way round, which produced an accuracy of 30.18%. With the labels corrected, the same predictions give an accuracy of 69.82%, a sensitivity of 65.9% for unsuccessful attacks, a specificity of 70.3%, and a balanced accuracy of 68.1%.
 
-While the model is able to identify some instances of the minority class, it misclassifies a large number of successful attacks, leading to poor overall performance. This is likely due to overcompensation for class imbalance, as the use of weighting caused the model to predict too many observations as unsuccessful. Although class weighting can improve detection of the minority class, excessive adjustment can reduce overall model effectiveness. Compared to the balanced Random Forest model, XGBoost does not perform well for this dataset.
+XGBoost therefore detects more unsuccessful attacks than the balanced Random Forest (65.9% compared with 42.1%) and has a higher balanced accuracy (68.1% compared with 65.2%). The cost is lower overall accuracy and more false alarms: only about 23% of the attacks it labels unsuccessful actually were. Which model is preferable depends on whether finding the minority class or limiting false alarms matters more.
 
 ## Unsupervised K means clustering
 
@@ -522,11 +525,11 @@ This analysis demonstrates that both geographic factors and class imbalance play
 
 From the supervised modeling results, class imbalance in the success variable was the most significant challenge. The logistic regression model performed poorly, predicting only the majority class and failing to identify any unsuccessful attacks. Although the model achieved high accuracy, this was misleading because it simply reflected the underlying class distribution.
   
-The Random Forest model showed improvement by correctly predicting some instances of the minority class, but performance remained limited with low sensitivity. The most effective model was the balanced Random Forest, which used up-sampling to address class imbalance. This approach significantly improved the model’s ability to detect unsuccessful attacks, increasing sensitivity and balanced accuracy while maintaining reasonable overall performance. Although accuracy decreased, this reflected a more meaningful model that no longer relied on majority class predictions.
+The Random Forest model showed improvement by correctly predicting some instances of the minority class, but performance remained limited with low sensitivity. The balanced Random Forest used up-sampling to address class imbalance. This approach significantly improved the model’s ability to detect unsuccessful attacks, increasing sensitivity and balanced accuracy while maintaining reasonable overall performance. Although accuracy decreased, this reflected a more meaningful model that no longer relied on majority class predictions.
 
-In contrast, the XGBoost model performed poorly, likely due to overcompensation for class imbalance. The model placed too much emphasis on the minority class, resulting in a large number of misclassifications and a significant drop in overall accuracy. This highlights the importance of carefully tuning class imbalance techniques.
+XGBoost, which weighted the classes instead of resampling them, had the highest sensitivity (65.9%) and balanced accuracy (68.1%) of the four models, but a lower overall accuracy of 69.82%. The balanced Random Forest kept a higher overall accuracy of 82.95% with a balanced accuracy of 65.2%.
 
-Overall, the results show that handling class imbalance is more important than model complexity for this dataset. The balanced Random Forest model provided the most reliable performance, while the clustering analysis confirmed that geographic location is a key factor in understanding patterns of terrorist activity. Future work could focus on improving model performance through additional feature engineering, more advanced resampling techniques, or further tuning of ensemble models.
+Overall, the results show that handling class imbalance is more important than overall accuracy for this dataset. The two models that addressed the imbalance were the most useful, and they represent different trade-offs between finding unsuccessful attacks and avoiding false alarms. The clustering analysis showed that recorded attacks are concentrated geographically. Future work could focus on improving model performance through additional feature engineering, tuning the classification threshold, or further tuning of the ensemble models.
 
 # Discussion
 Overall, this project took more time than expected, especially when working with large datasets and computationally expensive models like Random Forest and XGBoost. One of the biggest challenges was dealing with class imbalance, which was not initially expected to have such a strong impact on model performance. The logistic regression results were especially surprising because the model appeared to perform well based on accuracy but completely failed when looking at other metrics.

@@ -126,7 +126,7 @@ A Random Forest approach incorporating up-sampling during training to improve th
 
 **XGBoost**
 
-A gradient-boosted decision-tree model used as an additional ensemble learning comparison.
+A gradient-boosted decision-tree model that weights the classes to address the imbalance.
 
 The analysis used a 70/30 training-test split and evaluated predictions using confusion matrices and classification metrics.
 
@@ -151,9 +151,9 @@ The analysis included:
 | Logistic Regression | 88.35% | 0.0% |
 | Random Forest | 89.14% | 10.5% |
 | Balanced Random Forest | 82.95% | 42.1% |
-| XGBoost | 30.18% | Requires verification |
+| XGBoost (class-weighted) | 69.82% | 65.9% |
 
-*These results are from the original academic report and have not been independently revalidated. The XGBoost evaluation contains an apparent predicted-label inversion, so its reported accuracy should not be used to rank the algorithms without correction and re-evaluation.*
+*Correction: the original report swapped the XGBoost class labels and showed 30.18% accuracy. The XGBoost row above is recalculated from that report's confusion matrix with the labels corrected.*
 
 ### Key Finding 1: Accuracy Can Be Misleading
 
@@ -177,13 +177,14 @@ Although overall accuracy decreased, the balanced model substantially improved i
 
 This illustrates the trade-off between maximizing overall accuracy and detecting less frequent outcomes.
 
-### Key Finding 3: Model Complexity Does Not Guarantee Better Performance
+### Key Finding 3: The Best Model Depends on the Goal
 
-The analysis compared multiple classification algorithms with different modeling assumptions and approaches to class imbalance.
+| Model | Accuracy | Minority-Class Recall | Balanced Accuracy |
+|---|---:|---:|---:|
+| Balanced Random Forest | 82.95% | 42.1% | 65.2% |
+| XGBoost (class-weighted) | 69.82% | 65.9% | 68.1% |
 
-The results demonstrated that more complex algorithms do not automatically produce more useful predictions.
-
-Model performance must be interpreted in relation to the problem, class distribution, and evaluation metrics.
+XGBoost found the most unsuccessful attacks and had the highest balanced accuracy, but only about 23% of the attacks it labeled unsuccessful actually were. The balanced Random Forest missed more of them but raised fewer false alarms.
 
 ### Key Finding 4: Geographic Clustering Reveals Spatial Patterns
 
@@ -294,7 +295,12 @@ The GTD reflects historical reporting and may contain incomplete records, report
 
 Geographic associations do not establish causal relationships, and classification performance depends on the available predictors, preprocessing decisions, and evaluation procedures.
 
-The reported model results reflect the original academic analysis. Certain evaluation decisions, particularly the XGBoost predicted-label conversion, require further validation.
+Predictor variables were selected using the full dataset before the training-test split, so test performance may be slightly optimistic.
+
+## Reproducing the Analysis
+
+1. Request the GTD from [START](https://www.start.umd.edu/gtd) and save it as `Data/GlobalTerrorismProjectData.csv`, or set the `GTD_PATH` environment variable to its location.
+2. Knit `Project/Report_McCullough.Rmd`. The first run trains both Random Forest models, which is slow, and saves them for later runs.
 
 ---
 

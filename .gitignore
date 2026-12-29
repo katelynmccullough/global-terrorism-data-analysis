@@ -3,3 +3,6 @@
 Data/
 .DS_Store
 Icon?
+
+# Saved models
+*.rds
